@@ -59,7 +59,7 @@ interface TrackGLTF extends GLTF {
 }
 
 export function Track(): JSX.Element {
-  const level = useStore((state) => state.level)
+  const [level, mapScale] = useStore((state) => [state.level, state.mapScale])
   const { nodes: n, materials: m } = useGLTF('/racing-game/models/track-draco.glb') as TrackGLTF
   const config = { receiveShadow: true, castShadow: true, 'material-roughness': 1 }
   const birds = useRef<Group>(null!)
@@ -74,7 +74,7 @@ export function Track(): JSX.Element {
   const ToggledPositionalAudio = useToggle(PositionalAudio, ['ready', 'sound'])
 
   return (
-    <group dispose={null}>
+    <group dispose={null} scale={[mapScale, 1, mapScale]}>
       <mesh geometry={n.track_2.geometry} material={m['Material.001']} {...config} />
       <mesh geometry={n.tube.geometry} material={m['default']} {...config} />
       <group ref={level}>
@@ -84,7 +84,7 @@ export function Track(): JSX.Element {
         <mesh geometry={n.terrain.geometry} material={n.terrain.material} {...config} />
         <mesh geometry={n.water.geometry}>
           <MeshDistortMaterial speed={4} map={m.ColorPaletteWater.map} roughness={0} side={DoubleSide} />
-          <ToggledPositionalAudio url="/racing-game/sounds/water.mp3" loop autoplay distance={10} />
+          <ToggledPositionalAudio url={`${import.meta.env.BASE_URL}sounds/water.mp3`} loop autoplay distance={10} />
         </mesh>
       </group>
       <group ref={birds}>
