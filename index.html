@@ -24,14 +24,9 @@
     </style>
     <script>
       window.addEventListener('error', function(e) {
-        document.body.innerHTML += '<div style="color:red;background:white;padding:15px;font-size:14px;z-index:99999;position:relative;direction:ltr;">Error: ' + e.message + ' (' + e.filename + ':' + e.lineno + ')</div>';
-      });
-      window.addEventListener('unhandledrejection', function(e) {
-        document.body.innerHTML += '<div style="color:red;background:white;padding:15px;font-size:14px;z-index:99999;position:relative;direction:ltr;">Promise Error: ' + e.reason + '</div>';
+        document.body.innerHTML += '<div style="color:red;background:white;padding:15px;font-size:14px;z-index:99999;position:relative;direction:ltr;">Error: ' + e.message + '</div>';
       });
     </script>
-    <script src="https://jsdelivr.net"></script>
-    <script>if (window.eruda) eruda.init();</script>
   </head>
   <body>
     <div id="root"></div>
