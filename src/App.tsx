@@ -12,6 +12,8 @@ import { BoundingBox, Ramp, Track, Vehicle, Goal, Train, Heightmap } from './mod
 import { angularVelocity, levelLayer, position, rotation, useStore } from './store'
 import { Checkpoint, Clock, Speed, Minimap, Intro, Help, Editor, LeaderBoard, Finished, PickColor } from './ui'
 import { useToggle } from './useToggle'
+import { WeaponSystem } from './WeaponSystem'
+import { MobileHud } from './MobileHud'
 
 const layers = new Layers()
 layers.enable(levelLayer)
@@ -32,14 +34,15 @@ export function App(): JSX.Element {
   return (
     <Intro>
       <Canvas key={`${dpr}${shadows}`} dpr={[1, dpr]} shadows={shadows} camera={{ position: [0, 5, 15], fov: 50 }}>
-        <fog attach="fog" args={['white', 0, 500]} />
-        <Sky sunPosition={[100, 10, 100]} distance={1000} />
-        <ambientLight layers={layers} intensity={0.1} />
+        <fog attach="fog" args={['#ffab91', 20, 480]} />
+        <Sky sunPosition={[100, 8, 100]} turbidity={8} rayleigh={2} distance={1000} />
+        <ambientLight layers={layers} intensity={0.25} />
         <directionalLight
           ref={setLight}
           layers={layers}
           position={[0, 50, 150]}
-          intensity={1}
+          intensity={1.35}
+          color="#ffe0b2"
           shadow-bias={-0.001}
           shadow-mapSize={[4096, 4096]}
           shadow-camera-left={-150}
@@ -64,11 +67,13 @@ export function App(): JSX.Element {
             <BoundingBox {...{ depth: 512, height: 100, position: [0, 40, 0], width: 512 }} />
           </ToggledDebug>
         </Physics>
+        <WeaponSystem />
         <Track />
         <Environment files="textures/dikhololo_night_1k.hdr" />
         <ToggledMap />
         <ToggledOrbitControls />
       </Canvas>
+      <MobileHud />
       <Clock />
       <ToggledEditor />
       <ToggledFinished />
