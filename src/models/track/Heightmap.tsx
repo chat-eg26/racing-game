@@ -5,6 +5,8 @@ import { useAsset } from 'use-asset'
 import type { Texture } from 'three'
 import type { HeightfieldArgs, HeightfieldProps } from '@react-three/cannon'
 
+import { useStore } from '../../store'
+
 const canvas = document.createElement('canvas')
 const context = canvas.getContext('2d')
 if (context) context.imageSmoothingEnabled = false
@@ -47,8 +49,17 @@ function createHeightfieldMatrix(image: HTMLImageElement): number[][] {
 type HeightmapProps = Required<Pick<HeightfieldProps, 'position' | 'rotation'>> & Required<Pick<HeightfieldArgs['1'], 'elementSize'>>
 
 export function Heightmap({ elementSize, position, rotation }: HeightmapProps) {
-  const heightmap = useTexture('/racing-game/textures/heightmap_1024.png')
+  const mapScale = useStore((state) => state.mapScale)
+  const heightmap = useTexture(`${import.meta.env.BASE_URL}textures/heightmap_1024.png`)
   const heights = useAsset<number[][], Texture[]>(async () => createHeightfieldMatrix(heightmap.image), heightmap)
-  useHeightfield(() => ({ args: [heights, { elementSize }], position, rotation }), undefined, [elementSize, position, rotation])
+
+  const scaledElementSize = elementSize * mapScale
+  const scaledPosition: [number, number, number] = [position[0] * mapScale, position[1], position[2] * mapScale]
+
+  useHeightfield(
+    () => ({ args: [heights, { elementSize: scaledElementSize }], position: scaledPosition, rotation }),
+    undefined,
+    [scaledElementSize, scaledPosition[0], scaledPosition[1], scaledPosition[2], rotation],
+  )
   return null
 }
