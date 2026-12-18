@@ -1,5 +1,5 @@
-import { MathUtils, Vector3 } from 'three'
-import { useLayoutEffect } from 'react'
+import { Euler, MathUtils, Quaternion, Vector3 } from 'three'
+import { useLayoutEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRaycastVehicle } from '@react-three/cannon'
 
@@ -16,6 +16,10 @@ import type { Camera, Controls, WheelInfo } from '../../store'
 
 const { lerp } = MathUtils
 const v = new Vector3()
+const upVec = new Vector3()
+const worldPos = new Vector3()
+const worldQuat = new Quaternion()
+const uprightEuler = new Euler(0, 0, 0, 'YXZ')
 
 type VehicleProps = PropsWithChildren<Pick<BoxProps, 'angularVelocity' | 'position' | 'rotation'>>
 type DerivedWheelInfo = WheelInfo & Required<Pick<WheelInfoOptions, 'chassisConnectionPointLocal' | 'isFrontWheel'>>
@@ -30,6 +34,7 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
     s.shieldActive,
   ])
   const { back, force, front, height, maxBrake, steer, maxSpeed, width } = vehicleConfig
+  const flippedTime = useRef(0)
 
   const wheelInfos = wheels.map((_, index): DerivedWheelInfo => {
     const length = index < 2 ? front : back
@@ -69,6 +74,38 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
     editor = storeState.editor
     controls = storeState.controls
     speed = mutation.speed
+
+    const chassis = chassisBody.current
+    if (chassis && !editor) {
+      chassis.getWorldQuaternion(worldQuat)
+      upVec.set(0, 1, 0).applyQuaternion(worldQuat)
+
+      if (upVec.y < 0.35) {
+        flippedTime.current += delta
+        if (flippedTime.current >= 1.2) {
+          chassis.getWorldPosition(worldPos)
+          uprightEuler.setFromQuaternion(worldQuat, 'YXZ')
+          const chassisApi = (chassis as unknown as {
+            api?: {
+              position: { set: (x: number, y: number, z: number) => void }
+              rotation: { set: (x: number, y: number, z: number) => void }
+              velocity: { set: (x: number, y: number, z: number) => void }
+              angularVelocity: { set: (x: number, y: number, z: number) => void }
+            }
+          }).api
+
+          if (chassisApi) {
+            chassisApi.position.set(worldPos.x, worldPos.y + 1.2, worldPos.z)
+            chassisApi.rotation.set(0, uprightEuler.y, 0)
+            chassisApi.velocity.set(0, 0, 0)
+            chassisApi.angularVelocity.set(0, 0, 0)
+          }
+          flippedTime.current = 0
+        }
+      } else {
+        flippedTime.current = 0
+      }
+    }
 
     const isNitroItem = storeState.nitroActive
     isBoosting = (controls.boost && mutation.boost > 0) || isNitroItem
