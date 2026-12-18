@@ -69,7 +69,7 @@ export function App(): JSX.Element {
         </Physics>
         <WeaponSystem />
         <Track />
-        <Environment files="textures/dikhololo_night_1k.hdr" />
+        <Environment files="/racing-game/textures/dikhololo_night_1k.hdr" />
         <ToggledMap />
         <ToggledOrbitControls />
       </Canvas>
