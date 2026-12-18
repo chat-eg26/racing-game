@@ -20,6 +20,27 @@ export const rotation = [0, Math.PI / 2 + 0.35, 0] as const
 
 export type WeaponType = 'MISSILE' | 'NITRO' | 'SHIELD' | 'MINE' | null
 
+export interface MapConfig {
+  id: string
+  name: string
+  level: number
+  laps: number
+  fogColor: string
+  ambientIntensity: number
+}
+
+export const maps: MapConfig[] = [
+  { id: 'valley', name: 'الوادي السريع', level: 1, laps: 3, fogColor: '#dce8f2', ambientIntensity: 0.65 },
+  { id: 'sunset', name: 'طريق الغروب', level: 25, laps: 3, fogColor: '#f4c7a1', ambientIntensity: 0.55 },
+  { id: 'night', name: 'سباق الليل', level: 60, laps: 4, fogColor: '#162038', ambientIntensity: 0.35 },
+  { id: 'pro', name: 'حلبة المحترفين', level: 100, laps: 5, fogColor: '#c9d6e8', ambientIntensity: 0.6 },
+]
+
+export const getMapScale = (level: number) => {
+  const clamped = Math.min(Math.max(level, 1), 100)
+  return 1.25 + ((clamped - 1) / 99) * 0.95
+}
+
 export const vehicleConfig = {
   width: 1.7,
   height: -0.3,
@@ -136,21 +157,29 @@ type Actions = BooleanActions &
     giveRandomWeapon: () => void
     useWeapon: () => void
     addCoins: (amount: number) => void
+    selectMap: (index: number) => void
+    nextMap: () => void
   }
 
 export interface IState extends BaseState {
   actions: Actions
   api: PublicApi | null
   bestCheckpoint: number
+  bestTimes: Record<string, number>
   camera: Camera
   chassisBody: RefObject<Group>
   checkpoint: number
+  checkpointPassed: boolean
   coins: number
   color: string
   controls: Controls
+  currentLap: number
+  currentMapIndex: number
   currentWeapon: WeaponType
+  mapScale: number
   shieldActive: boolean
   nitroActive: boolean
+  totalLaps: number
   actionInputMap: ActionInputMap
   keyBindingsWithError: number[]
   dpr: number
@@ -165,11 +194,13 @@ export interface IState extends BaseState {
   wheels: [RefObject<Group>, RefObject<Group>, RefObject<Group>, RefObject<Group>]
   keyInput: string | null
 }
-
 const setExclusiveBoolean = (set: Setter, boolean: ExclusiveBoolean) => () =>
   set((state) => ({ ...exclusiveBooleans.reduce((o, key) => ({ ...o, [key]: key === boolean ? !state[boolean] : false }), state) }))
 
 const availableWeapons: Exclude<WeaponType, null>[] = ['MISSILE', 'NITRO', 'SHIELD', 'MINE']
+
+const initialMap = maps[0]
+const initialScale = getMapScale(initialMap.level)
 
 const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState>) => {
   const controlActions = keys(controls).reduce<Record<Control, (value: boolean) => void>>((o, control) => {
@@ -187,6 +218,23 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
     ...controlActions,
     camera: () => set((state) => ({ camera: cameras[(cameras.indexOf(state.camera) + 1) % cameras.length] })),
     addCoins: (amount: number) => set((state) => ({ coins: state.coins + amount })),
+    selectMap: (index: number) => {
+      const safeIndex = ((index % maps.length) + maps.length) % maps.length
+      const chosen = maps[safeIndex]
+      const scale = getMapScale(chosen.level)
+      set({
+        currentMapIndex: safeIndex,
+        mapScale: scale,
+        totalLaps: chosen.laps,
+        currentLap: 1,
+        checkpointPassed: false,
+      })
+      get().actions.reset()
+    },
+    nextMap: () => {
+      const { currentMapIndex } = get()
+      get().actions.selectMap((currentMapIndex + 1) % maps.length)
+    },
     giveRandomWeapon: () => {
       const { currentWeapon } = get()
       if (currentWeapon) return
@@ -213,17 +261,26 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
       const { start } = get()
       if (start) {
         const checkpoint = Date.now() - start
-        set({ checkpoint })
+        set({ checkpoint, checkpointPassed: true })
       }
     },
     onFinish: () => {
-      const { finished, start } = get()
-      if (start && !finished) {
-        set({ finished: Math.max(Date.now() - start, 0) })
+      const { bestTimes, checkpointPassed, currentLap, currentMapIndex, finished, start, totalLaps } = get()
+      if (!start || finished || !checkpointPassed) return
+
+      if (currentLap < totalLaps) {
+        set({ currentLap: currentLap + 1, checkpointPassed: false })
+        return
       }
+
+      const elapsed = Math.max(Date.now() - start, 0)
+      const mapId = maps[currentMapIndex].id
+      const prevBest = bestTimes[mapId]
+      const nextBestTimes = !prevBest || elapsed < prevBest ? { ...bestTimes, [mapId]: elapsed } : bestTimes
+      set({ finished: elapsed, checkpointPassed: false, bestTimes: nextBestTimes })
     },
     onStart: () => {
-      set({ finished: 0, start: Date.now() })
+      set({ finished: 0, start: Date.now(), currentLap: 1, checkpointPassed: false })
     },
     reset: () => {
       mutation.boost = maxBoost
@@ -231,12 +288,22 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
       mutation.touchThrottle = 0
 
       set((state) => {
+        const s = state.mapScale
         state.api?.angularVelocity.set(...angularVelocity)
-        state.api?.position.set(...position)
+        state.api?.position.set(position[0] * s, position[1], position[2] * s)
         state.api?.rotation.set(...rotation)
         state.api?.velocity.set(0, 0, 0)
 
-        return { ...state, finished: 0, start: 0, currentWeapon: null, shieldActive: false, nitroActive: false }
+        return {
+          ...state,
+          checkpointPassed: false,
+          currentLap: 1,
+          finished: 0,
+          start: 0,
+          currentWeapon: null,
+          shieldActive: false,
+          nitroActive: false,
+        }
       })
     },
   }
@@ -247,15 +314,21 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
     actions,
     api: null,
     bestCheckpoint: 0,
+    bestTimes: {},
     camera: cameras[0],
     chassisBody: createRef<Group>(),
     checkpoint: 0,
+    checkpointPassed: false,
     coins: 0,
     color: '#FF3B30',
     controls,
+    currentLap: 1,
+    currentMapIndex: 0,
     currentWeapon: null,
+    mapScale: initialScale,
     shieldActive: false,
     nitroActive: false,
+    totalLaps: initialMap.laps,
     keyBindingsWithError: [],
     dpr,
     finished: 0,
@@ -287,7 +360,7 @@ export const mutation: Mutation = {
   rpmTarget: 0,
   sliding: false,
   speed: 0,
-  velocity: [0, 0, 0],
+  velocity:,
   touchSteer: 0,
   touchThrottle: 0,
   fireEvent: null,
