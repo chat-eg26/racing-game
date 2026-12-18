@@ -22,7 +22,13 @@ type DerivedWheelInfo = WheelInfo & Required<Pick<WheelInfoOptions, 'chassisConn
 
 export function Vehicle({ angularVelocity, children, position, rotation }: VehicleProps) {
   const defaultCamera = useThree((state) => state.camera)
-  const [chassisBody, vehicleConfig, wheelInfo, wheels] = useStore((s) => [s.chassisBody, s.vehicleConfig, s.wheelInfo, s.wheels])
+  const [chassisBody, vehicleConfig, wheelInfo, wheels, shieldActive] = useStore((s) => [
+    s.chassisBody,
+    s.vehicleConfig,
+    s.wheelInfo,
+    s.wheels,
+    s.shieldActive,
+  ])
   const { back, force, front, height, maxBrake, steer, maxSpeed, width } = vehicleConfig
 
   const wheelInfos = wheels.map((_, index): DerivedWheelInfo => {
@@ -58,26 +64,41 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
   let swayValue = 0
 
   useFrame((state, delta) => {
-    camera = getState().camera
-    editor = getState().editor
-    controls = getState().controls
+    const storeState = getState()
+    camera = storeState.camera
+    editor = storeState.editor
+    controls = storeState.controls
     speed = mutation.speed
 
-    isBoosting = controls.boost && mutation.boost > 0
+    const isNitroItem = storeState.nitroActive
+    isBoosting = (controls.boost && mutation.boost > 0) || isNitroItem
 
-    if (isBoosting) {
+    if (controls.boost && mutation.boost > 0) {
       mutation.boost = Math.max(mutation.boost - 1, 0)
     }
 
+    const forwardInput = controls.forward || mutation.touchThrottle > 0
+    const backwardInput = controls.backward || mutation.touchThrottle < 0
+    const boostMultiplier = isNitroItem ? 1.85 : isBoosting ? 1.5 : 1
+    const currentMaxSpeed = isNitroItem ? maxSpeed * 1.4 : maxSpeed
+
     engineValue = lerp(
       engineValue,
-      controls.forward || controls.backward ? force * (controls.forward && !controls.backward ? (isBoosting ? -1.5 : -1) : 1) : 0,
+      forwardInput || backwardInput ? force * (forwardInput && !backwardInput ? -boostMultiplier : 1) : 0,
       delta * 20,
     )
-    steeringValue = lerp(steeringValue, controls.left || controls.right ? steer * (controls.left && !controls.right ? 1 : -1) : 0, delta * 20)
-    for (i = 2; i < 4; i++) api.applyEngineForce(speed < maxSpeed ? engineValue : 0, i)
+
+    let targetSteer = 0
+    if (Math.abs(mutation.touchSteer) > 0.01) {
+      targetSteer = -mutation.touchSteer * steer
+    } else if (controls.left || controls.right) {
+      targetSteer = steer * (controls.left && !controls.right ? 1 : -1)
+    }
+
+    steeringValue = lerp(steeringValue, targetSteer, delta * 20)
+    for (i = 2; i < 4; i++) api.applyEngineForce(speed < currentMaxSpeed ? engineValue : 0, i)
     for (i = 0; i < 2; i++) api.setSteeringValue(steeringValue, i)
-    for (i = 2; i < 4; i++) api.setBrake(controls.brake ? (controls.forward ? maxBrake / 1.5 : maxBrake) : 0, i)
+    for (i = 2; i < 4; i++) api.setBrake(controls.brake ? (forwardInput ? maxBrake / 1.5 : maxBrake) : 0, i)
 
     if (!editor) {
       if (camera === 'FIRST_PERSON') {
@@ -86,10 +107,8 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
         v.set((Math.sin(steeringValue) * speed) / 2.5, 1.25 + (engineValue / 1000) * -0.5, -5 - speed / 15 + (controls.brake ? 1 : 0))
       }
 
-      // ctrl.left-ctrl.right, up-down, near-far
       defaultCamera.position.lerp(v, delta)
 
-      // ctrl.left-ctrl.right swivel
       defaultCamera.rotation.z = lerp(
         defaultCamera.rotation.z,
         (camera !== 'BIRD_EYE' ? 0 : Math.PI) + (-steeringValue * speed) / (camera === 'DEFAULT' ? 40 : 60),
@@ -97,17 +116,14 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
       )
     }
 
-    // lean chassis
     chassisBody.current!.children[0].rotation.z = MathUtils.lerp(chassisBody.current!.children[0].rotation.z, (-steeringValue * speed) / 200, delta * 4)
 
-    // Camera sway
     swaySpeed = isBoosting ? 60 : 30
     swayTarget = isBoosting ? (speed / maxSpeed) * 8 : (speed / maxSpeed) * 2
     swayValue = isBoosting ? (speed / maxSpeed + 0.25) * 30 : MathUtils.lerp(swayValue, swayTarget, delta * (isBoosting ? 10 : 20))
     defaultCamera.rotation.z += (Math.sin(state.clock.elapsedTime * swaySpeed * 0.9) / 1000) * swayValue
     defaultCamera.rotation.x += (Math.sin(state.clock.elapsedTime * swaySpeed) / 1000) * swayValue
 
-    // Vibrations
     chassisBody.current!.children[0].rotation.x = (Math.sin(state.clock.getElapsedTime() * 20) * (speed / maxSpeed)) / 100
     chassisBody.current!.children[0].rotation.z = (Math.cos(state.clock.getElapsedTime() * 20) * (speed / maxSpeed)) / 100
   })
@@ -124,6 +140,12 @@ export function Vehicle({ angularVelocity, children, position, rotation }: Vehic
         <ToggledEngineAudio />
         <HonkAudio />
         <Boost />
+        {shieldActive && (
+          <mesh>
+            <sphereGeometry args={[2.3, 24, 24]} />
+            <meshStandardMaterial color="#00e5ff" emissive="#00b8d4" emissiveIntensity={1.5} transparent opacity={0.35} />
+          </mesh>
+        )}
         {children}
       </Chassis>
       <>
