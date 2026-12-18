@@ -18,15 +18,17 @@ export const maxBoost = 100 as const
 export const position = [-110, 0.75, 220] as const
 export const rotation = [0, Math.PI / 2 + 0.35, 0] as const
 
+export type WeaponType = 'MISSILE' | 'NITRO' | 'SHIELD' | 'MINE' | null
+
 export const vehicleConfig = {
   width: 1.7,
   height: -0.3,
   front: 1.35,
   back: -1.3,
-  steer: 0.3,
-  force: 1800,
+  steer: 0.32,
+  force: 1950,
   maxBrake: 65,
-  maxSpeed: 88,
+  maxSpeed: 95,
 } as const
 
 type VehicleConfig = typeof vehicleConfig
@@ -131,6 +133,9 @@ type Actions = BooleanActions &
   TimerActions & {
     camera: () => void
     reset: () => void
+    giveRandomWeapon: () => void
+    useWeapon: () => void
+    addCoins: (amount: number) => void
   }
 
 export interface IState extends BaseState {
@@ -140,8 +145,12 @@ export interface IState extends BaseState {
   camera: Camera
   chassisBody: RefObject<Group>
   checkpoint: number
+  coins: number
   color: string
   controls: Controls
+  currentWeapon: WeaponType
+  shieldActive: boolean
+  nitroActive: boolean
   actionInputMap: ActionInputMap
   keyBindingsWithError: number[]
   dpr: number
@@ -160,6 +169,8 @@ export interface IState extends BaseState {
 const setExclusiveBoolean = (set: Setter, boolean: ExclusiveBoolean) => () =>
   set((state) => ({ ...exclusiveBooleans.reduce((o, key) => ({ ...o, [key]: key === boolean ? !state[boolean] : false }), state) }))
 
+const availableWeapons: Exclude<WeaponType, null>[] = ['MISSILE', 'NITRO', 'SHIELD', 'MINE']
+
 const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState>) => {
   const controlActions = keys(controls).reduce<Record<Control, (value: boolean) => void>>((o, control) => {
     o[control] = (value: boolean) => set((state) => ({ controls: { ...state.controls, [control]: value } }))
@@ -175,6 +186,29 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
     ...booleanActions,
     ...controlActions,
     camera: () => set((state) => ({ camera: cameras[(cameras.indexOf(state.camera) + 1) % cameras.length] })),
+    addCoins: (amount: number) => set((state) => ({ coins: state.coins + amount })),
+    giveRandomWeapon: () => {
+      const { currentWeapon } = get()
+      if (currentWeapon) return
+      const random = availableWeapons[Math.floor(Math.random() * availableWeapons.length)]
+      set({ currentWeapon: random })
+    },
+    useWeapon: () => {
+      const { currentWeapon } = get()
+      if (!currentWeapon) return
+
+      if (currentWeapon === 'NITRO') {
+        mutation.boost = maxBoost
+        set({ currentWeapon: null, nitroActive: true })
+        setTimeout(() => set({ nitroActive: false }), 3000)
+      } else if (currentWeapon === 'SHIELD') {
+        set({ currentWeapon: null, shieldActive: true })
+        setTimeout(() => set({ shieldActive: false }), 5000)
+      } else {
+        mutation.fireEvent = currentWeapon
+        set({ currentWeapon: null })
+      }
+    },
     onCheckpoint: () => {
       const { start } = get()
       if (start) {
@@ -193,6 +227,8 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
     },
     reset: () => {
       mutation.boost = maxBoost
+      mutation.touchSteer = 0
+      mutation.touchThrottle = 0
 
       set((state) => {
         state.api?.angularVelocity.set(...angularVelocity)
@@ -200,7 +236,7 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
         state.api?.rotation.set(...rotation)
         state.api?.velocity.set(0, 0, 0)
 
-        return { ...state, finished: 0, start: 0 }
+        return { ...state, finished: 0, start: 0, currentWeapon: null, shieldActive: false, nitroActive: false }
       })
     },
   }
@@ -214,8 +250,12 @@ const useStoreImpl = create<IState>((set: SetState<IState>, get: GetState<IState
     camera: cameras[0],
     chassisBody: createRef<Group>(),
     checkpoint: 0,
-    color: '#FFFF00',
+    coins: 0,
+    color: '#FF3B30',
     controls,
+    currentWeapon: null,
+    shieldActive: false,
+    nitroActive: false,
     keyBindingsWithError: [],
     dpr,
     finished: 0,
@@ -237,18 +277,22 @@ interface Mutation {
   sliding: boolean
   speed: number
   velocity: [number, number, number]
+  touchSteer: number
+  touchThrottle: number
+  fireEvent: WeaponType
 }
 
 export const mutation: Mutation = {
-  // Everything in here is mutated to avoid even slight overhead
   boost: maxBoost,
   rpmTarget: 0,
   sliding: false,
   speed: 0,
   velocity: [0, 0, 0],
+  touchSteer: 0,
+  touchThrottle: 0,
+  fireEvent: null,
 }
 
-// Make the store shallow compare by default
 const useStore = <T>(sel: StateSelector<IState, T>) => useStoreImpl(sel, shallow)
 Object.assign(useStore, useStoreImpl)
 
